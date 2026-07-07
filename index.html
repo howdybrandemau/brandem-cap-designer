@@ -889,7 +889,7 @@ function updateHeaderTotal() {
   if (!el) return;
   const qty = getTotalQty();
   const TIERS = [
-    {min:25,max:49,price:30},{min:50,max:99,price:22},
+    {min:25,max:49,price:30},{min:50,max:99,price:23},
     {min:100,max:199,price:18},{min:200,max:499,price:16},{min:500,max:Infinity,price:14}
   ];
   const tier = TIERS.find(t => qty >= t.min && qty <= t.max);
@@ -1293,7 +1293,7 @@ function renderOrderPanel() {
   const wantUnderbrim = !!state.underbrimPhoto;
   const TIERS = [
     {min:25,  max:49,  price:30, label:'25–49 hats'},
-    {min:50,  max:99,  price:22, label:'50–99 hats'},
+    {min:50,  max:99,  price:23, label:'50–99 hats'},
     {min:100, max:199, price:18, label:'100–199 hats'},
     {min:200, max:499, price:16, label:'200–499 hats'},
     {min:500, max:Infinity, price:14, label:'500+ hats'},
@@ -1750,7 +1750,7 @@ function submitOrder() {
   ].filter(Boolean).join('\n') || 'None specified';
 
   // Pricing
-  const TIERS = [{min:25,max:49,price:30},{min:50,max:99,price:22},{min:100,max:199,price:18},{min:200,max:499,price:16},{min:500,max:Infinity,price:14}];
+  const TIERS = [{min:25,max:49,price:30},{min:50,max:99,price:23},{min:100,max:199,price:18},{min:200,max:499,price:16},{min:500,max:Infinity,price:14}];
   const tier = TIERS.find(t => qty >= t.min && qty <= t.max);
   const extraPerHat = (sideTags*0.5) + (wantUnderbrim?1:0) + (textCount*0.5);
   const totalOrder = tier ? (tier.price + extraPerHat) * qty : null;
