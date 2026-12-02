@@ -5,6 +5,8 @@
 <!-- Google Ads enquiry tracking -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-16660515210"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('set','linker',{domains:['brandemau.com','brandem-cap-designer.vercel.app']});gtag('config','AW-16660515210');</script>
+<!-- Vercel Blob: uploads original customer files straight to storage (no size limit on the order request) -->
+<script type="module">import { upload } from 'https://esm.sh/@vercel/blob@2.9.0/client'; window.blobUpload = upload;</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <title>Brandem Cap Designer</title>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Montserrat:wght@400;700&family=Bebas+Neue&family=Oswald:wght@700&family=Barlow+Condensed:wght@700&family=Permanent+Marker&display=swap" rel="stylesheet"/>
@@ -1217,6 +1219,7 @@ function handleUnderbrimFile(file) {
     return;
   }
   resizeImageFile(file, 1000, 0.85, (dataUrl) => {
+    underbrimOriginal = uploadOriginal(file, 'underbrim');
     state.underbrimPhoto = dataUrl;
     state.form.wantUnderbrim = true;
     renderCap();
@@ -1232,6 +1235,7 @@ function handleUnderbrimDrop(e) {
 }
 
 function removeUnderbrimPhoto() {
+  underbrimOriginal = null;
   state.underbrimPhoto = null;
   state.form.wantUnderbrim = false;
   state.underbrimZoom = 1;
@@ -1525,53 +1529,81 @@ function addText() {
   }, 50);
 }
 
-// Resize/compress an uploaded image before storing it as base64.
-// Prevents huge phone photos from freezing the canvas or blowing the email payload limit.
+// ── ORIGINAL FILE UPLOADS (Vercel Blob) ─────────────────────────────────────
+// Every logo / underbrim photo is uploaded at full quality straight to Blob storage
+// as soon as it's added. The designer itself only keeps a small preview copy, so the
+// order request stays tiny and never hits Vercel's 4.5MB request limit.
+const MAX_ORIGINAL_BYTES = 50 * 1024 * 1024; // 50MB per file
+const originalUploads = {};   // logo item id -> Promise<{url,name,size,type}>
+let underbrimOriginal = null; // Promise<{url,name,size,type}>
+
+function safeFileName(name) {
+  return String(name || 'file').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+/, '').slice(-80) || 'file';
+}
+
+async function blobPut(pathname, body, contentType) {
+  for (let i = 0; i < 50 && !window.blobUpload; i++) await new Promise(r => setTimeout(r, 200));
+  if (!window.blobUpload) throw new Error('Uploader not loaded');
+  return window.blobUpload(pathname, body, {
+    access: 'public',
+    handleUploadUrl: '/api/upload',
+    contentType: contentType || undefined,
+    multipart: !!(body && body.size > 8 * 1024 * 1024),
+  });
+}
+
+function uploadOriginal(file, folder) {
+  const p = blobPut(folder + '/' + safeFileName(file.name), file, file.type)
+    .then(r => ({ url: r.url, name: file.name || 'file', size: file.size, type: file.type || '' }));
+  p.catch(e => console.error('Original upload failed:', e));
+  return p;
+}
+
+// Make a small preview copy of an image for the on-screen designer.
 function resizeImageFile(file, maxDimension, quality, callback) {
-  const MAX_RAW_BYTES = 15 * 1024 * 1024; // 15MB hard cap on the original file
-  if (file.size > MAX_RAW_BYTES) {
-    alert("⚠️ Your image is too big!\n\nPlease submit without this logo/photo, then email it to howdy@brandemau.com — we'll take care of the rest.");
+  if (file.size > MAX_ORIGINAL_BYTES) {
+    alert("⚠️ That file is over 50MB.\n\nPlease use a smaller file, or email it to howdy@brandemau.com and we'll take care of the rest.");
     return;
   }
-  const reader = new FileReader();
-  reader.onload = e => {
-    const img = new Image();
-    img.onload = () => {
-      let { width, height } = img;
-      if (width > maxDimension || height > maxDimension) {
-        if (width > height) { height = Math.round(height * (maxDimension / width)); width = maxDimension; }
-        else { width = Math.round(width * (maxDimension / height)); height = maxDimension; }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
-      const isPng = /png/i.test(file.type) || /\.svg$/i.test(file.name || '');
-      // Keep SVGs and PNGs (transparency) as-is if small enough; otherwise compress to JPEG
-      if (/svg/i.test(file.type)) {
-        callback(e.target.result);
-      } else if (isPng && file.size < 2 * 1024 * 1024) {
-        callback(canvas.toDataURL('image/png'));
-      } else {
-        callback(canvas.toDataURL('image/jpeg', quality || 0.85));
-      }
-    };
-    img.onerror = () => {
-      alert('Sorry, that image could not be read. Please try a different file (PNG, JPG, or SVG).');
-    };
-    img.src = e.target.result;
+  const isSvg = /svg/i.test(file.type) || /\.svg$/i.test(file.name || '');
+  // Small SVGs stay as crisp vectors in the preview
+  if (isSvg && file.size < 1024 * 1024) {
+    const reader = new FileReader();
+    reader.onload = e => callback(e.target.result);
+    reader.onerror = () => alert('Sorry, that file could not be loaded. Please try again.');
+    reader.readAsDataURL(file);
+    return;
+  }
+  const objUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    let width = img.naturalWidth || img.width || maxDimension;
+    let height = img.naturalHeight || img.height || maxDimension;
+    if (width > maxDimension || height > maxDimension) {
+      if (width > height) { height = Math.round(height * (maxDimension / width)); width = maxDimension; }
+      else { width = Math.round(width * (maxDimension / height)); height = maxDimension; }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+    URL.revokeObjectURL(objUrl);
+    // Keep transparency for logos (PNG/SVG/WebP/GIF); photos become JPEG
+    const keepAlpha = isSvg || /png|webp|gif/i.test(file.type);
+    callback(keepAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality || 0.85));
   };
-  reader.onerror = () => {
-    alert('Sorry, that file could not be loaded. Please try again.');
+  img.onerror = () => {
+    URL.revokeObjectURL(objUrl);
+    alert('Sorry, that image could not be read. Please try a different file (PNG, JPG, or SVG).');
   };
-  reader.readAsDataURL(file);
+  img.src = objUrl;
 }
 
 function handleLogo(input) {
   const f = input.files[0]; if (!f) return;
   resizeImageFile(f, 800, 0.85, (dataUrl) => {
     const {w: _lw, h: _lh} = getWBSize();
+    originalUploads[state.nextId] = uploadOriginal(f, 'logos');
     state.items.push({id: state.nextId++, type:'logo', src: dataUrl,
       px: (80 / _lw) * 100, py: (50 / _lh) * 100,
       sw: (70 / _lw) * 100,
@@ -1584,6 +1616,7 @@ function handleLogo(input) {
 }
 
 function deleteItem(id) {
+  delete originalUploads[id];
   state.items = state.items.filter(i => i.id !== id);
   if (state.selId === id) state.selId = null;
   renderCanvas();
@@ -1769,34 +1802,42 @@ function submitOrder() {
   state.sending = true;
   renderPanel();
 
-  // ── 1. Encode SVG as base64 ─────────────────────────────────────────────
+  (async () => {
+  // ── 1. Design SVG → Blob storage (falls back to inline if storage fails) ──
   let svgB64 = '';
-  try {
-    const svgStr = getCompositeSVGString() || '';
-    if (svgStr.length > 10) {
-      const bytes = new TextEncoder().encode(svgStr);
-      const CHUNK = 8192;
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += CHUNK) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-      }
-      svgB64 = btoa(binary);
-      console.log('SVG encoded, length:', svgB64.length);
+  let svgUrl = '';
+  const svgStr = (() => { try { return getCompositeSVGString() || ''; } catch(e) { console.error('SVG build error:', e); return ''; } })();
+  if (svgStr.length > 10) {
+    try {
+      const r = await blobPut('designs/cap-design-' + safeFileName(f.name) + '.svg', new Blob([svgStr], {type: 'image/svg+xml'}), 'image/svg+xml');
+      svgUrl = r.url;
+    } catch(e) {
+      console.error('Design upload failed, sending inline:', e);
+      try {
+        const bytes = new TextEncoder().encode(svgStr);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        svgB64 = btoa(binary);
+      } catch(e2) { console.error('SVG encode error:', e2); }
     }
-  } catch(e) {
-    console.error('SVG encode error:', e);
   }
 
-  // ── 2. Underbrim photo ───────────────────────────────────────────────────
+  // ── 2. Original logo + underbrim files (already uploading in the background) ──
+  const logoPromises = state.items.filter(i => i.type === 'logo').map(i => originalUploads[i.id]).filter(Boolean);
+  const logoFiles = (await Promise.allSettled(logoPromises)).filter(r => r.status === 'fulfilled').map(r => r.value);
+  let underbrimFile = null;
+  if (state.underbrimPhoto && underbrimOriginal) {
+    try { underbrimFile = await underbrimOriginal; } catch(e) { console.error('Underbrim upload failed:', e); }
+  }
+  // Fallback: if the original underbrim upload failed, send the preview copy inline
   let underbrimB64 = '';
   let underbrimExt = 'jpg';
-  if (state.underbrimPhoto) {
+  if (state.underbrimPhoto && !underbrimFile) {
     const m = state.underbrimPhoto.match(/^data:image\/([^;]+);base64,(.+)$/);
     if (m) { underbrimExt = m[1]; underbrimB64 = m[2]; }
-    console.log('Underbrim encoded, length:', underbrimB64.length);
   }
 
-  // ── 3. Send ───────────────────────────────────────────────────────────────
+  // ── 3. Send (small request — files travel as links) ─────────────────────
   const controller = new AbortController();
   const timeoutId  = setTimeout(() => controller.abort(), 30000);
 
@@ -1816,7 +1857,10 @@ function submitOrder() {
       logos:         ll + ' logo(s)',
       extras:        extras,
       total:         totalOrder ? '$' + totalOrder.toFixed(2) : '—',
+      svg_url:       svgUrl,
       svg_b64:       svgB64,
+      logo_files:    logoFiles,
+      underbrim_file: underbrimFile,
       underbrim_b64: underbrimB64,
       underbrim_ext: underbrimExt,
     })
@@ -1838,13 +1882,14 @@ function submitOrder() {
     state.sending = false;
     let msg;
     if (err.message === 'PAYLOAD_TOO_LARGE' || err.name === 'AbortError') {
-      msg = "⚠️ Your image is too big!\n\nPlease remove your logo and/or underbrim photo and submit again. Then just email your logo/photo to howdy@brandemau.com — we'll take care of the rest.";
+      msg = "⚠️ Sorry, that took too long to send.\n\nPlease check your connection and try again. If it keeps happening, email your logo/photo to howdy@brandemau.com — we'll take care of the rest.";
     } else {
       msg = 'Could not connect. Please try again or email howdy@brandemau.com directly.';
     }
     alert(msg);
     renderPanel();
   });
+  })();
 }
 
 
