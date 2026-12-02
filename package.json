@@ -1,0 +1,7 @@
+{
+  "name": "brandem-cap-designer",
+  "private": true,
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  }
+}
