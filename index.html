@@ -399,6 +399,7 @@ const COLOURS = [
   {name:"Gully Grey #133",hex:"#686758"},
   {name:"Silver Grey #143",hex:"#bab9bc"},
   {name:"Espresso Grey #159",hex:"#413530"},
+  {name:"Black #26",hex:"#000000"},
 ];
 
 const FONTS = ["Impact","Bebas Neue","Oswald","Barlow Condensed","Permanent Marker","Montserrat"];
@@ -407,7 +408,7 @@ const CAP_PARTS = [
   {id:"front",     label:"Front Panel", cssVar:"--cap-front",     def:"#000000"},
   {id:"brim",      label:"Brim",        cssVar:"--cap-brim",      def:"#000000"},
   {id:"underbrim", label:"Underbrim",   cssVar:"--cap-underbrim", def:"#000000"},
-  {id:"stripe1",   label:"Stripe 1",    cssVar:"--cap-stripe1",   def:"#ffffff"},
+  {id:"stripe1",   label:"Stripe 1",    cssVar:"--cap-stripe1",   def:"#fdfdfe"},
   {id:"stripe2",   label:"Stripe 2",    cssVar:"--cap-stripe2",   def:"#000000"},
   {id:"mesh",      label:"Mesh",        cssVar:"--cap-mesh",      def:"#46484d"},
   {id:"snap",      label:"Snap",        cssVar:"--cap-snap",      def:"#000000"},
@@ -826,7 +827,7 @@ function renderPickerGrid() {
       {label:'Greens',                    start:'Deep Jade Green #4',    end:'Forest Green #141'},
       {label:'Blues & Teals',             start:'Navy #13',              end:'Steel Grey Blue #149'},
       {label:'Purples & Lilacs',          start:'Plum #7',               end:'Lavender #110'},
-      {label:'Greys, Charcoals & Black',  start:'Dark Grey #54',         end:'Espresso Grey #159'},
+      {label:'Greys, Charcoals & Black',  start:'Dark Grey #54',         end:'Black #26'},
     ];
     const nameToGroup = {};
     groups.forEach(g => {
