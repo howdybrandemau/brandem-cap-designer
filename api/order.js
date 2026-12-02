@@ -4,8 +4,24 @@ module.exports = async function handler(req, res) {
   const {
     name, email, phone, qty, sizes, notes,
     colours, text_elements, logos, extras, total,
-    svg_b64, underbrim_b64, underbrim_ext
+    svg_b64, underbrim_b64, underbrim_ext,
+    svg_url, logo_files, underbrim_file
   } = req.body || {};
+
+  // ── Uploaded files (stored in Vercel Blob; only links arrive here) ───────
+  const isBlobUrl = (u) => typeof u === 'string' && /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//i.test(u);
+  const cleanFile = (f) => (f && isBlobUrl(f.url))
+    ? { url: f.url, name: String(f.name || 'file').slice(0, 120), size: Number(f.size) || 0 }
+    : null;
+  const logoFiles = (Array.isArray(logo_files) ? logo_files : []).map(cleanFile).filter(Boolean).slice(0, 20);
+  const underbrimFile = cleanFile(underbrim_file);
+  const designUrl = isBlobUrl(svg_url) ? svg_url : '';
+  const fmtSize = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const fileLinksHtml = []
+    .concat(designUrl ? ['<li><a href="' + designUrl + '">Cap design (SVG)</a></li>'] : [])
+    .concat(logoFiles.map((f, i) => '<li><a href="' + f.url + '">Logo ' + (i + 1) + ' — ' + f.name + '</a> (' + fmtSize(f.size) + ', original file)</li>'))
+    .concat(underbrimFile ? ['<li><a href="' + underbrimFile.url + '">Underbrim photo — ' + underbrimFile.name + '</a> (' + fmtSize(underbrimFile.size) + ', original file)</li>'] : [])
+    .join('');
 
   if (!name || !email) {
     return res.status(400).json({ error: 'Name and email are required' });
@@ -34,20 +50,37 @@ module.exports = async function handler(req, res) {
     + '<tr style="background:#FFF8EE"><td style="padding:8px;font-weight:bold;vertical-align:top">Extras</td><td style="padding:8px;white-space:pre-line">' + (extras || 'None') + '</td></tr>'
     + '</table>'
     + '<p style="font-family:sans-serif;font-size:13px;color:#47360B;margin-top:24px">'
-    + (svg_b64 && svg_b64.length > 100 ? '📎 Cap design attached as cap-design.svg' : '⚠️ No cap design file received') + '</p>'
+    + ((designUrl || (svg_b64 && svg_b64.length > 100)) ? '📎 Cap design attached as cap-design.svg' : '⚠️ No cap design file received') + '</p>'
+    + (fileLinksHtml ? '<h3 style="font-family:sans-serif;color:#47360B;margin-top:16px">Customer files</h3><ul style="font-family:sans-serif;font-size:13px;color:#47360B">' + fileLinksHtml + '</ul><p style="font-family:sans-serif;font-size:11px;color:#9A8A6A">Files up to 15 MB are also attached. Larger ones are download links only.</p>' : '')
     + (underbrim_b64 && underbrim_b64.length > 100 ? '<p style="font-family:sans-serif;font-size:13px;color:#47360B">📎 Underbrim photo attached</p>' : '')
     + '<p style="font-family:sans-serif;font-size:11px;color:#9A8A6A;margin-top:24px">Sent from brandem-cap-designer.vercel.app</p>';
 
   // ── Attachments ────────────────────────────────────────────────────────────
   const attachments = [];
-  if (svg_b64 && svg_b64.length > 100) {
+  if (designUrl) {
+    attachments.push({ filename: 'cap-design.svg', path: designUrl });
+  } else if (svg_b64 && svg_b64.length > 100) {
     try {
       const decoded = Buffer.from(svg_b64, 'base64');
       console.log('SVG decoded size:', decoded.length, 'bytes');
       attachments.push({ filename: 'cap-design.svg', content: svg_b64 });
     } catch(e) { console.error('SVG attachment error:', e.message); }
   }
-  if (underbrim_b64 && underbrim_b64.length > 100) {
+  // Attach original files by link (Resend fetches them). Keep the email under its size limit.
+  const ATTACH_MAX_EACH = 15 * 1024 * 1024;
+  let attachBudget = 30 * 1024 * 1024;
+  const extOf = (n) => { const m = String(n).match(/\.([a-z0-9]{1,5})$/i); return m ? m[1].toLowerCase() : 'png'; };
+  logoFiles.forEach((f, i) => {
+    if (f.size && f.size <= ATTACH_MAX_EACH && f.size <= attachBudget) {
+      attachments.push({ filename: 'logo-' + (i + 1) + '.' + extOf(f.name), path: f.url });
+      attachBudget -= f.size;
+    }
+  });
+  if (underbrimFile && underbrimFile.size && underbrimFile.size <= ATTACH_MAX_EACH && underbrimFile.size <= attachBudget) {
+    attachments.push({ filename: 'underbrim-photo.' + extOf(underbrimFile.name), path: underbrimFile.url });
+    attachBudget -= underbrimFile.size;
+  }
+  if (!underbrimFile && underbrim_b64 && underbrim_b64.length > 100) {
     try {
       const ext = (underbrim_ext || 'jpg').replace('jpeg', 'jpg');
       attachments.push({ filename: 'underbrim-photo.' + ext, content: underbrim_b64 });
@@ -107,7 +140,10 @@ module.exports = async function handler(req, res) {
         'Text: ' + (text_elements || 'None'),
         'Logos: ' + (logos || 'None'),
         'Extras: ' + (extras || 'None'),
-        (notes ? 'Notes: ' + notes : '')
+        (notes ? 'Notes: ' + notes : ''),
+        (designUrl ? '\nDesign: ' + designUrl : ''),
+        ...logoFiles.map((f, i) => 'Logo ' + (i + 1) + ' (' + f.name + '): ' + f.url),
+        (underbrimFile ? 'Underbrim photo (' + underbrimFile.name + '): ' + underbrimFile.url : '')
       ].filter(l => l !== undefined).join('\n');
 
       const columnValues = JSON.stringify({
