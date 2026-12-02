@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
+<!-- Google Ads enquiry tracking -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-16660515210"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('set','linker',{domains:['brandemau.com','brandem-cap-designer.vercel.app']});gtag('config','AW-16660515210');</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <title>Brandem Cap Designer</title>
 <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Montserrat:wght@400;700&family=Bebas+Neue&family=Oswald:wght@700&family=Barlow+Condensed:wght@700&family=Permanent+Marker&display=swap" rel="stylesheet"/>
@@ -1826,7 +1829,7 @@ function submitOrder() {
   })
   .then(function(data) {
     state.sending = false;
-    if (data.ok) { state.sent = true; }
+    if (data.ok) { state.sent = true; if (typeof gtag === 'function') gtag('event','conversion',{send_to:'AW-16660515210/Ely2CNilvMMdEIqTrYg-'}); }
     else { alert('Something went wrong. Please email howdy@brandemau.com directly.\n\n' + (data.error || '')); }
     renderPanel();
   })
